@@ -290,3 +290,39 @@ Reads, an L5 detail: a leader that's been cut off may not know it was replaced. 
 
 In an interview: "Raft keeps one ordered log on every server. A write is committed once a majority has stored it, and a follower that's behind is brought up to date from the last point where its log matches the leader's. That's the kind of guarantee etcd and ZooKeeper give you."
 
+
+31. ZooKeeper: coordination services
+
+What it is: a small key-value store that is strongly consistent. It runs on 3 or 5 servers that agree on every write through consensus (its protocol, ZAB, is similar to Raft). It holds small amounts of data, such as configuration and "who is the leader", not your app's data.
+
+Data model: a tree of small entries called znodes, like folders and files. For example: /services/payments/server-1.
+
+The four features that make it useful
+
+Writes are linearizable. Every write goes through the leader and a majority. Reads can be served by any server and may be slightly stale, but a client can sync first to get the latest.
+Ephemeral nodes. A node that exists only while the client that created it stays connected. If the client crashes, its heartbeats stop and the node disappears automatically.
+Sequential nodes. ZooKeeper adds an increasing number to each new node's name, such as lock-0001, lock-0002. That gives a fair order.
+Watches. A client asks to be told when a node changes, so it doesn't have to keep checking.
+
+What it's used for
+
+Leader election:
+Each candidate creates an ephemeral, sequential node. The lowest number is the leader.
+Each of the others watches the node just before its own.
+If the leader crashes, its node disappears, and the next one in line becomes the leader.
+Distributed locks: the same mechanism. The sequence number also works as a fencing token, so the storage rejects writes from an old lock holder. That's the same idea as Raft's terms.
+Service discovery: every server registers an ephemeral node under /services/payments. Clients read the list and watch it, so dead servers drop out automatically.
+Configuration: store settings in a node, and every server watching it gets the change.
+Partition maps: which machine owns which partition, and which replica is each partition's leader. HBase and Hadoop use it for this, and Kafka did until it replaced ZooKeeper with its own Raft (KRaft).
+
+Limits
+
+Small data only, because everything is kept in memory.
+Write throughput is low, since every write needs a majority. Adding servers doesn't help writes, because more servers have to agree.
+It isn't a database for your app's data.
+
+Alternatives: etcd (uses Raft; Kubernetes relies on it) and Consul do the same job.
+
+Why use it instead of building your own: consensus is hard to get right. These tools give you leader election, locks and membership as ready-made building blocks.
+
+In an interview: "I'd use ZooKeeper or etcd to elect each partition's leader and to store which machine owns which partition. Servers register with ephemeral nodes, so a dead server disappears automatically and its partitions get reassigned."
